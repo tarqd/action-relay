@@ -172,6 +172,81 @@ frida-trace -m "*[*INIntentDeliverer* *]" -n siriactionsd
 
 Reference: https://tonygo.tech/blog/2025/how-to-attack-macos-application-xpc-helpers
 
+## Cherri Script Execution ("Code Mode Shortcuts")
+
+### What is Cherri?
+
+Cherri is a programming language that compiles to Apple Shortcuts (`.shortcut` binary plist files). It supports 300+ shortcut actions, variables, control flow, functions, menus, and more. See https://cherrilang.org/
+
+**Install**: `brew tap electrikmilk/cherri && brew install electrikmilk/cherri/cherri`
+
+### How It Integrates
+
+Cherri's compiled output is the same binary plist format that `WFWorkflowDataRunDescriptor.initWithWorkflowData:` accepts — the exact same pipeline as our App Intent execution. This means:
+
+```
+Cherri source (.cherri) → cherri compiler → .shortcut binary plist → IntentExecutor XPC → output
+```
+
+### CLI Usage
+
+```bash
+# Write a Cherri script and execute it
+action-relay run /path/to/script.cherri
+
+# Compile only (no execution)
+action-relay run /path/to/script.cherri --compile-only
+
+# Write output to file
+action-relay run /path/to/script.cherri --output /tmp/result.txt
+```
+
+### MCP Usage
+
+The `run_cherri_script` MCP tool accepts Cherri source as a string parameter:
+
+```bash
+# Cherri-only MCP server (no app discovery)
+action-relay serve
+
+# Combined: App Intent tools + Cherri tool
+action-relay serve Notes
+```
+
+### Key Source Files
+
+- `CherriCompiler.swift` — Locates cherri binary, compiles source to .shortcut Data
+- `CherriTool.swift` — MCP tool definition and handler for `run_cherri_script`
+- `RunCommand.swift` — CLI subcommand for direct script execution
+- `ServeCommand.swift` — MCP server mode (replaces old root command)
+
+### Cherri Language Quick Reference
+
+```
+# Variables
+@name = "World"
+
+# Text
+text "Hello, {name}!"
+
+# Show result
+showResult(input: text)
+
+# Control flow
+if name == "World" {
+    showAlert(title: "Default", message: "Using default name")
+}
+
+# Functions
+function greet(text who) {
+    text "Hello, {who}!"
+    showResult(input: text)
+}
+greet("Claude")
+```
+
+Full docs: https://cherrilang.org/language/
+
 ## Key Unknowns to Resolve (Priority Order)
 
 1. **BackgroundShortcutRunner XPC authentication** — Does it check entitlements? Can arbitrary processes connect? (Class-dump + test connection)
@@ -192,20 +267,22 @@ Reference: https://tonygo.tech/blog/2025/how-to-attack-macos-application-xpc-hel
 ## File Organization
 
 ```
-workspace/
-├── CLAUDE.md                    # This file
-├── discovery/                   # Metadata parsing layer
-│   ├── scan_appintents.py       # Find and parse extract.actionsdata from all apps
-│   └── schema_generator.py      # Convert to MCP tool schemas
-├── analysis/                    # Reverse engineering output
-│   ├── symbols/                 # nm dumps, class-dumps
-│   ├── frida-scripts/           # Frida instrumentation scripts
-│   └── notes/                   # Findings, XPC protocol descriptions
-├── execution/                   # Intent execution prototypes
-│   ├── workflowkit-xpc/         # Approach 1: WorkflowKit XPC client
-│   ├── dylib-injection/         # Approach 2: In-process dylib
-│   └── cli-wrapper/             # Approach 3: shortcuts CLI fallback
-└── mcp-server/                  # Final MCP server integration
+action-relay/
+├── CLAUDE.md                              # This file
+├── Package.swift                          # Swift Package (swift-sdk, ArgumentParser)
+├── build.sh                               # Build + codesign script
+├── Sources/action-relay/
+│   ├── ActionRelay.swift                  # CLI entry point (command group)
+│   ├── ServeCommand.swift                 # MCP server mode (App Intents + Cherri)
+│   ├── RunCommand.swift                   # CLI: compile + execute Cherri scripts
+│   ├── CherriCompiler.swift               # Cherri source → .shortcut binary plist
+│   ├── CherriTool.swift                   # MCP tool wrapper for run_cherri_script
+│   ├── Discovery.swift                    # App bundle scanning & metadata parsing
+│   ├── SchemaGenerator.swift              # Intent → MCP tool schema conversion
+│   ├── WorkflowBuilder.swift              # Binary plist workflow construction
+│   ├── IntentExecutor.swift               # XPC client for BackgroundShortcutRunner
+│   └── OutputExtractor.swift              # NSKeyedArchiver result parsing
+└── example-app/                           # Test app with AppIntents
 ```
 
 ## Immediate Next Steps
