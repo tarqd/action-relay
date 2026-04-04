@@ -17,6 +17,7 @@ struct ServeCommand: AsyncParsableCommand {
     func run() async throws {
         var tools: [Tool] = []
         var metadata: AppIntentMetadata?
+        var cherriDefinitions: String?
 
         // Discover App Intent tools if an app is specified
         if let appArg = app {
@@ -38,10 +39,13 @@ struct ServeCommand: AsyncParsableCommand {
 
             metadata = meta
             tools.append(contentsOf: SchemaGenerator.generateTools(from: meta))
+
+            // Generate Cherri action definitions for discovered intents
+            cherriDefinitions = CherriDefinitionGenerator.generate(from: meta)
         }
 
-        // Always add the Cherri tool
-        tools.append(CherriTool.toolDefinition())
+        // Always add the Cherri tool (with available actions in description if app was discovered)
+        tools.append(CherriTool.toolDefinition(availableActions: cherriDefinitions))
 
         if list {
             let json = try SchemaGenerator.toolsToJSON(tools)
@@ -58,6 +62,7 @@ struct ServeCommand: AsyncParsableCommand {
 
         let executor = IntentExecutor()
         let capturedMetadata = metadata
+        let capturedDefinitions = cherriDefinitions
 
         await server.withMethodHandler(ListTools.self) { _ in
             .init(tools: tools)
@@ -66,7 +71,11 @@ struct ServeCommand: AsyncParsableCommand {
         await server.withMethodHandler(CallTool.self) { params in
             // Handle Cherri script execution
             if params.name == "run_cherri_script" {
-                return await CherriTool.handle(params: params, executor: executor)
+                return await CherriTool.handle(
+                    params: params,
+                    executor: executor,
+                    definitionsPrefix: capturedDefinitions
+                )
             }
 
             // Handle App Intent tools

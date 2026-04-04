@@ -213,11 +213,46 @@ action-relay serve
 action-relay serve Notes
 ```
 
+### Auto-Generated Action Definitions
+
+For App Intents that Cherri doesn't have built-in actions for, we auto-generate Cherri action definitions from discovered metadata:
+
+```bash
+# Generate definitions for an app (prints to stdout)
+action-relay generate Notes
+
+# Write to file
+action-relay generate Notes -o notes-actions.cherri
+```
+
+This produces `.cherri` files like:
+```cherri
+# Auto-generated Cherri action definitions for Notes
+# Bundle: com.apple.notes
+
+# Create a new note
+action 'com.apple.notes.CreateNoteIntent' createNote(
+    text title: 'title',
+    text ?body: 'body',
+    text ?folder: 'folder'
+)
+```
+
+In MCP mode (`action-relay serve Notes`), these definitions are **auto-included** — the `run_cherri_script` tool automatically prepends them to every script, so Claude can reference app actions directly without `#include` or redefinition.
+
+For CLI mode, generate once and `#include`:
+```cherri
+#include "notes-actions.cherri"
+createNote("Meeting Notes", "Discussed project timeline", "Work")
+```
+
 ### Key Source Files
 
 - `CherriCompiler.swift` — Locates cherri binary, compiles source to .shortcut Data
 - `CherriTool.swift` — MCP tool definition and handler for `run_cherri_script`
+- `CherriDefinitionGenerator.swift` — Generates Cherri action definitions from App Intent metadata
 - `RunCommand.swift` — CLI subcommand for direct script execution
+- `GenerateCommand.swift` — CLI subcommand to emit .cherri action definition files
 - `ServeCommand.swift` — MCP server mode (replaces old root command)
 
 ### Cherri Language Quick Reference

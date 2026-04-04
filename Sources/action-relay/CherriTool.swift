@@ -3,21 +3,27 @@ import MCP
 
 enum CherriTool {
 
-    static func toolDefinition() -> Tool {
-        Tool(
+    static func toolDefinition(availableActions: String? = nil) -> Tool {
+        var description = """
+            Compile and execute a Cherri script as an Apple Shortcut workflow. \
+            Cherri is a programming language that compiles to .shortcut binary plist format. \
+            Use this for multi-step workflows, control flow, menus, and composing multiple shortcut actions. \
+            See https://cherrilang.org/language/ for syntax reference.
+            """
+
+        if let actions = availableActions {
+            description += "\n\nThe following app-specific actions are pre-defined and available:\n\(actions)"
+        }
+
+        return Tool(
             name: "run_cherri_script",
-            description: """
-                Compile and execute a Cherri script as an Apple Shortcut workflow. \
-                Cherri is a programming language that compiles to .shortcut binary plist format. \
-                Use this for multi-step workflows, control flow, menus, and composing multiple shortcut actions. \
-                See https://cherrilang.org/language/ for syntax reference.
-                """,
+            description: description,
             inputSchema: .object([
                 "type": "object",
                 "properties": .object([
                     "source": .object([
                         "type": "string",
-                        "description": "Complete Cherri source code to compile and run",
+                        "description": "Complete Cherri source code to compile and run. App-specific action definitions are auto-included — do not redefine them.",
                     ]),
                 ]),
                 "required": .array(["source"]),
@@ -27,7 +33,8 @@ enum CherriTool {
 
     static func handle(
         params: CallTool.Params,
-        executor: IntentExecutor
+        executor: IntentExecutor,
+        definitionsPrefix: String? = nil
     ) async -> CallTool.Result {
         // Extract source
         guard let sourceValue = params.arguments?["source"],
@@ -40,10 +47,18 @@ enum CherriTool {
             )
         }
 
+        // Prepend auto-generated action definitions if available
+        let fullSource: String
+        if let prefix = definitionsPrefix {
+            fullSource = prefix + "\n" + source
+        } else {
+            fullSource = source
+        }
+
         // Compile
         let workflowData: Data
         do {
-            workflowData = try CherriCompiler.compile(source: source)
+            workflowData = try CherriCompiler.compile(source: fullSource)
         } catch {
             return .init(
                 content: [.text("Compilation error: \(error)")],

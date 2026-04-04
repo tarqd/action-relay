@@ -8,7 +8,7 @@ struct ActionRelay: AsyncParsableCommand {
         commandName: "action-relay",
         abstract: "MCP server and CLI for App Intents and Cherri scripts",
         version: "0.1.0",
-        subcommands: [ServeCommand.self, RunCommand.self],
+        subcommands: [ServeCommand.self, RunCommand.self, GenerateCommand.self],
         defaultSubcommand: ServeCommand.self
     )
 }
