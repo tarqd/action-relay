@@ -201,6 +201,37 @@ action-relay run /path/to/script.cherri --compile-only
 action-relay run /path/to/script.cherri --output /tmp/result.txt
 ```
 
+### Passing Input to Workflows
+
+Scripts can be made reusable by accepting input via the CLI. Inside the Cherri
+script, the input is accessible via the `ShortcutInput` global:
+
+```cherri
+# transform.cherri
+@input = ShortcutInput
+text "Got: {input}"
+```
+
+```bash
+# Pass text input
+action-relay run transform.cherri --input "hello world"
+
+# Pass a file
+action-relay run process-image.cherri --input-file ~/photo.jpg
+
+# Pass multiple files
+action-relay run merge-pdfs.cherri --input-file a.pdf --input-file b.pdf
+
+# Pipe stdin
+echo "text from stdin" | action-relay run transform.cherri --input-stdin
+```
+
+Input mapping:
+- `--input <text>` → `NSString` (single text item)
+- `--input-file <path>` → `NSURL` (single file)
+- Multiple `--input-file` → `NSArray` of `NSURL`
+- Mixed (text + files) → `NSArray`
+
 ### MCP Usage
 
 The `run_cherri_script` MCP tool accepts Cherri source as a string parameter:

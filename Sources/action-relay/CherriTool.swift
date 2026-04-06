@@ -25,6 +25,15 @@ enum CherriTool {
                         "type": "string",
                         "description": "Complete Cherri source code to compile and run. App-specific action definitions are auto-included — do not redefine them.",
                     ]),
+                    "input": .object([
+                        "type": "string",
+                        "description": "Optional text input passed as ShortcutInput to the workflow",
+                    ]),
+                    "input_files": .object([
+                        "type": "array",
+                        "items": .object(["type": "string"]),
+                        "description": "Optional file paths passed as ShortcutInput to the workflow",
+                    ]),
                 ]),
                 "required": .array(["source"]),
             ])
@@ -66,9 +75,12 @@ enum CherriTool {
             )
         }
 
+        // Build workflow input from MCP params
+        let workflowInput = buildInput(from: params.arguments)
+
         // Execute
         do {
-            let result = try await executor.execute(workflowData: workflowData)
+            let result = try await executor.execute(workflowData: workflowData, input: workflowInput)
             let content = OutputExtractor.toMCPContent(result)
             let isError = OutputExtractor.isError(result)
             return .init(content: content, isError: isError)
@@ -78,5 +90,27 @@ enum CherriTool {
                 isError: true
             )
         }
+    }
+
+    /// Build a workflow input value from MCP tool arguments.
+    private static func buildInput(from arguments: [String: Value]?) -> AnyObject? {
+        var items: [AnyObject] = []
+
+        if let textValue = arguments?["input"], let text = textValue.stringValue {
+            items.append(text as NSString)
+        }
+
+        if let filesValue = arguments?["input_files"], let files = filesValue.arrayValue {
+            for fileValue in files {
+                if let path = fileValue.stringValue {
+                    let expanded = (path as NSString).standardizingPath
+                    items.append(URL(fileURLWithPath: expanded) as NSURL)
+                }
+            }
+        }
+
+        if items.isEmpty { return nil }
+        if items.count == 1 { return items[0] }
+        return items as NSArray
     }
 }
