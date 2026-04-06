@@ -107,6 +107,21 @@ enum CherriDefinitionGenerator {
             }
         }
 
+        // Add inline comment for enum values or special types
+        switch param.valueType {
+        case .linkEnumeration(let identifier):
+            if let enumMeta = enums[identifier], !enumMeta.cases.isEmpty {
+                let values = enumMeta.cases.map { $0.identifier }.joined(separator: ", ")
+                result += "  # values: \(values)"
+            }
+        case .intentFile:
+            result += "  # accepts file, image, or media variable"
+        case .entity(let typeName):
+            result += "  # entity ID for \(typeName)"
+        default:
+            break
+        }
+
         return result
     }
 
@@ -116,16 +131,16 @@ enum CherriDefinitionGenerator {
         case .primitive(.string): return "text"
         case .primitive(.bool): return "bool"
         case .primitive(.integer): return "number"
-        case .primitive(.double): return "number"
+        case .primitive(.double): return "float"
         case .primitive(.date): return "text"
         case .primitive(.url): return "text"
         case .primitive(.location): return "dict"
         case .linkEnumeration: return "text"
-        case .entity: return "text"
+        case .entity: return "variable"
         case .intentFile: return "variable"
         case .array: return "list"
-        case .measurement: return "number"
-        case .unknown: return "text"
+        case .measurement: return "float"
+        case .unknown: return "variable"
         }
     }
 
