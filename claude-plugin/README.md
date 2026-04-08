@@ -4,6 +4,8 @@ Claude Code plugin for [action-relay](../README.md) — a tool that bridges Appl
 
 ## Skills
 
+- **cherri-run** *(user-invokable)* — Orchestration skill that drives the full pipeline from a natural-language task to a running workflow: decomposes the task, identifies apps and actions, generates libraries, composes the Cherri script, compile-checks it, and executes it via `action-relay run`. Invoke with `/cherri-run <task>` or phrases like "turn this into a cherri workflow".
+- **action-relay-cli** — Reference and workflow for using the `action-relay` binary itself: `run`, `generate`, and `serve` subcommands, flag reference, the app/action identification process, and the mechanics of going from a task to the right library/script combination. Use this when generating Cherri action libraries, listing MCP tools, or picking which macOS app owns a piece of functionality.
 - **cherri-script** — Guides Claude through writing, debugging, and executing [Cherri](https://cherrilang.org/) scripts that compile to Apple Shortcuts and run via `action-relay run`. Use this when a task calls for a dynamic, code-mode workflow rather than a single App Intent call.
 - **parse-app-intents** — Helps Claude read `extract.actionsdata` JSON directly from `.app` bundles to investigate, decode, or debug App Intent metadata. Covers the full schema, value-type wrappers, mangled Swift names, working `jq`/`python3` recipes, and the relationship between the on-disk format and `Sources/action-relay/Discovery.swift` (including current parser gaps).
 
