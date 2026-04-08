@@ -93,13 +93,17 @@ enum OutputExtractor {
             return "<\(d.count) bytes>"
         }
         if let dict = value as? [String: Any] {
-            if let json = try? JSONSerialization.data(withJSONObject: dict, options: .prettyPrinted),
+            // Prefer well-known string fields from NSKeyedArchiver dicts
+            if let s = dict["NS.string"] as? String { return s }
+            if JSONSerialization.isValidJSONObject(dict),
+               let json = try? JSONSerialization.data(withJSONObject: dict, options: .prettyPrinted),
                let s = String(data: json, encoding: .utf8) {
                 return s
             }
         }
         if let arr = value as? [Any] {
-            if let json = try? JSONSerialization.data(withJSONObject: arr, options: .prettyPrinted),
+            if JSONSerialization.isValidJSONObject(arr),
+               let json = try? JSONSerialization.data(withJSONObject: arr, options: .prettyPrinted),
                let s = String(data: json, encoding: .utf8) {
                 return s
             }

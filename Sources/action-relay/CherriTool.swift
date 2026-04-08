@@ -41,7 +41,7 @@ enum CherriTool {
     }
 
     static func handle(
-        params: CallTool.Params,
+        params: CallTool.Parameters,
         executor: IntentExecutor,
         definitionsPrefix: String? = nil
     ) async -> CallTool.Result {

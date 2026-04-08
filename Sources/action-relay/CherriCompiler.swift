@@ -26,38 +26,56 @@ enum CherriCompiler {
         }
 
         let sourceURL = URL(fileURLWithPath: sourceFile)
-        let shortcutPath = sourceURL.deletingPathExtension().appendingPathExtension("shortcut").path
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let dir = sourceURL.deletingLastPathComponent()
+        // cherri --skip-sign writes to <basename>_unsigned.shortcut
+        let unsignedPath = dir.appendingPathComponent("\(baseName)_unsigned.shortcut").path
+        // cherri -d also writes a .plist file we want to clean up
+        let plistPath = dir.appendingPathComponent("\(baseName).plist").path
+        let processedPath = dir.appendingPathComponent("\(baseName)_processed.cherri").path
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: compiler)
-        process.arguments = [sourceFile]
+        process.arguments = [sourceFile, "--skip-sign"]
         // Run cherri in the source file's directory so output lands there
         process.currentDirectoryURL = sourceURL.deletingLastPathComponent()
 
+        // Cherri writes compilation errors to stdout (not stderr), so capture both.
+        let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
-        // Suppress stdout from compiler
-        process.standardOutput = FileHandle.nullDevice
 
         try process.run()
         process.waitUntilExit()
 
+        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderrString = String(data: stderrData, encoding: .utf8) ?? ""
+        let combined =
+            (String(data: stdoutData, encoding: .utf8) ?? "")
+            + (String(data: stderrData, encoding: .utf8) ?? "")
 
         guard process.terminationStatus == 0 else {
             throw CompilationError.compilationFailed(
-                stderr: stderrString, exitCode: process.terminationStatus)
+                stderr: combined.trimmingCharacters(in: .whitespacesAndNewlines),
+                exitCode: process.terminationStatus)
         }
 
-        guard FileManager.default.fileExists(atPath: shortcutPath) else {
-            throw CompilationError.outputNotFound(path: shortcutPath)
+        // Clean up the side-effect files cherri creates
+        defer {
+            try? FileManager.default.removeItem(atPath: plistPath)
+            try? FileManager.default.removeItem(atPath: processedPath)
         }
 
-        guard let data = FileManager.default.contents(atPath: shortcutPath) else {
-            throw CompilationError.outputNotFound(path: shortcutPath)
+        guard FileManager.default.fileExists(atPath: unsignedPath) else {
+            throw CompilationError.outputNotFound(path: unsignedPath)
         }
 
+        guard let data = FileManager.default.contents(atPath: unsignedPath) else {
+            throw CompilationError.outputNotFound(path: unsignedPath)
+        }
+
+        try? FileManager.default.removeItem(atPath: unsignedPath)
         return data
     }
 
@@ -66,14 +84,12 @@ enum CherriCompiler {
         let tempDir = FileManager.default.temporaryDirectory
         let uuid = UUID().uuidString
         let cherriPath = tempDir.appendingPathComponent("\(uuid).cherri").path
-        let shortcutPath = tempDir.appendingPathComponent("\(uuid).shortcut").path
 
         // Write source to temp file
         try source.write(toFile: cherriPath, atomically: true, encoding: .utf8)
 
         defer {
             try? FileManager.default.removeItem(atPath: cherriPath)
-            try? FileManager.default.removeItem(atPath: shortcutPath)
         }
 
         return try compile(sourceFile: cherriPath)

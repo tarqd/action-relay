@@ -6,8 +6,8 @@ enum CherriDefinitionGenerator {
     /// Returns a .cherri source string that can be #include'd or prepended to scripts.
     static func generate(from metadata: AppIntentMetadata) -> String {
         var lines: [String] = []
-        lines.append("# Auto-generated Cherri action definitions for \(metadata.appName)")
-        lines.append("# Bundle: \(metadata.bundleIdentifier)")
+        lines.append("// Auto-generated Cherri action definitions for \(metadata.appName)")
+        lines.append("// Bundle: \(metadata.bundleIdentifier)")
         lines.append("")
 
         let actions = metadata.actions.values
@@ -36,9 +36,15 @@ enum CherriDefinitionGenerator {
         let identifier = "\(bundleID).\(action.identifier)"
         let name = sanitizeName(action.identifier)
 
-        // Build argument list
-        let args = action.parameters.map { param in
-            argumentString(for: param, enums: enums)
+        // Build argument list and collect parameter hints to emit as header comments
+        // (inline comments inside Cherri action definitions break the parser).
+        var args: [String] = []
+        var hints: [String] = []
+        for param in action.parameters {
+            args.append(argumentString(for: param))
+            if let hint = parameterHint(for: param, enums: enums) {
+                hints.append("//   - \(param.name): \(hint)")
+            }
         }
 
         // Output type
@@ -50,42 +56,35 @@ enum CherriDefinitionGenerator {
             outputSuffix = ""
         }
 
-        // Format: single line for 0-1 args, multi-line for 2+
-        if args.isEmpty {
-            var line = "action '\(identifier)' \(name)()\(outputSuffix)"
-            if let desc = action.descriptionText {
-                line = "# \(desc)\n" + line
-            }
-            return line
-        }
-
-        if args.count == 1 {
-            var line = "action '\(identifier)' \(name)(\(args[0]))\(outputSuffix)"
-            if let desc = action.descriptionText {
-                line = "# \(desc)\n" + line
-            }
-            return line
-        }
-
-        // Multi-line
-        var lines: [String] = []
+        // Header comments: description + parameter hints
+        var header: [String] = []
         if let desc = action.descriptionText {
-            lines.append("# \(desc)")
+            header.append("// \(desc)")
         }
-        lines.append("action '\(identifier)' \(name)(")
-        for (i, arg) in args.enumerated() {
-            let comma = i < args.count - 1 ? "," : ""
-            lines.append("    \(arg)\(comma)")
+        header.append(contentsOf: hints)
+
+        // Format: single line for 0-1 args, multi-line for 2+
+        let body: String
+        if args.isEmpty {
+            body = "action '\(identifier)' \(name)()\(outputSuffix)"
+        } else if args.count == 1 {
+            body = "action '\(identifier)' \(name)(\(args[0]))\(outputSuffix)"
+        } else {
+            var lines: [String] = []
+            lines.append("action '\(identifier)' \(name)(")
+            for (i, arg) in args.enumerated() {
+                let comma = i < args.count - 1 ? "," : ""
+                lines.append("    \(arg)\(comma)")
+            }
+            lines.append(")\(outputSuffix)")
+            body = lines.joined(separator: "\n")
         }
-        lines.append(")\(outputSuffix)")
-        return lines.joined(separator: "\n")
+
+        return (header + [body]).joined(separator: "\n")
     }
 
     /// Generate a single argument string like: text ?title: 'title' = "default"
-    private static func argumentString(
-        for param: ParameterMetadata,
-        enums: [String: EnumMetadata]
-    ) -> String {
+    private static func argumentString(for param: ParameterMetadata) -> String {
         let cherriType = cherriTypeName(for: param.valueType)
         let optional = param.isOptional ? "?" : ""
         let paramName = sanitizeName(param.name)
@@ -107,22 +106,30 @@ enum CherriDefinitionGenerator {
             }
         }
 
-        // Add inline comment for enum values or special types
+        return result
+    }
+
+    /// Hint string describing non-obvious parameter types (enum cases, entity types, etc.).
+    /// Cherri doesn't allow inline comments inside action definitions, so these are
+    /// emitted as header comments above the action.
+    private static func parameterHint(
+        for param: ParameterMetadata,
+        enums: [String: EnumMetadata]
+    ) -> String? {
         switch param.valueType {
         case .linkEnumeration(let identifier):
             if let enumMeta = enums[identifier], !enumMeta.cases.isEmpty {
                 let values = enumMeta.cases.map { $0.identifier }.joined(separator: ", ")
-                result += "  # values: \(values)"
+                return "one of: \(values)"
             }
+            return nil
         case .intentFile:
-            result += "  # accepts file, image, or media variable"
+            return "file, image, or media variable"
         case .entity(let typeName):
-            result += "  # entity ID for \(typeName)"
+            return "entity ID for \(typeName)"
         default:
-            break
+            return nil
         }
-
-        return result
     }
 
     /// Map our ValueType to the closest Cherri type name.
@@ -134,11 +141,11 @@ enum CherriDefinitionGenerator {
         case .primitive(.double): return "float"
         case .primitive(.date): return "text"
         case .primitive(.url): return "text"
-        case .primitive(.location): return "dict"
+        case .primitive(.location): return "dictionary"
         case .linkEnumeration: return "text"
         case .entity: return "variable"
         case .intentFile: return "variable"
-        case .array: return "list"
+        case .array: return "array"
         case .measurement: return "float"
         case .unknown: return "variable"
         }

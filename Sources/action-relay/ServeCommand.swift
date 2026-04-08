@@ -63,9 +63,10 @@ struct ServeCommand: AsyncParsableCommand {
         let executor = IntentExecutor()
         let capturedMetadata = metadata
         let capturedDefinitions = cherriDefinitions
+        let capturedTools = tools
 
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: tools)
+            .init(tools: capturedTools)
         }
 
         await server.withMethodHandler(CallTool.self) { params in

@@ -37,6 +37,7 @@ actor IntentExecutor {
     func loadFrameworks() {
         guard !frameworksLoaded else { return }
         let frameworks = [
+            "/System/Library/PrivateFrameworks/ContentKit.framework/ContentKit",
             "/System/Library/PrivateFrameworks/WorkflowKit.framework/WorkflowKit",
             "/System/Library/PrivateFrameworks/VoiceShortcutClient.framework/VoiceShortcutClient",
         ]
@@ -163,11 +164,39 @@ actor IntentExecutor {
         guard let cls = NSClassFromString("WFWorkflowRunRequest") else {
             fatalError("WFWorkflowRunRequest not found")
         }
+        // The runner decodes the `root` key of the input as a WFContentCollection —
+        // passing a raw NSString/NSURL crashes BackgroundShortcutRunner with
+        // `-[__NSCFString requiredResourcesForContent]: unrecognized selector`.
+        // Wrap whatever we got in a WFContentCollection via addObject:.
+        let wrappedInput: AnyObject? = input.map { wrapAsContentCollection($0) }
         let alloc = (cls as AnyObject).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue()
-        let obj = msgSend_ObjUInt64(alloc, NSSelectorFromString("initWithInput:presentationMode:"), input, 0)
+        let obj = msgSend_ObjUInt64(alloc, NSSelectorFromString("initWithInput:presentationMode:"), wrappedInput, 0)
         let nsobj = obj as! NSObject
         nsobj.setValue(2 as NSNumber, forKey: "outputBehavior")
         return obj
+    }
+
+    /// Wrap an arbitrary object (NSString, NSURL, NSArray of those) in a WFContentCollection.
+    /// WFContentCollection.addObject: converts the raw value into the appropriate
+    /// WFContentItem subclass internally.
+    nonisolated private func wrapAsContentCollection(_ value: AnyObject) -> AnyObject {
+        guard let cls = NSClassFromString("WFContentCollection") else {
+            fatalError("WFContentCollection not found — is ContentKit loaded?")
+        }
+        let alloc = (cls as AnyObject).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue()
+        let collection = alloc.perform(NSSelectorFromString("init"))!.takeUnretainedValue()
+
+        // If it's an array, add each element individually so each becomes its own content item.
+        if let array = value as? NSArray {
+            for element in array {
+                _ = (collection as AnyObject).perform(
+                    NSSelectorFromString("addObject:"), with: element as AnyObject)
+            }
+        } else {
+            _ = (collection as AnyObject).perform(
+                NSSelectorFromString("addObject:"), with: value)
+        }
+        return collection
     }
 
     nonisolated private func createContext() -> AnyObject {
