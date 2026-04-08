@@ -252,29 +252,39 @@ enum Discovery {
     private static func parseValueType(_ dict: [String: Any]?) -> ValueType? {
         guard let dict = dict else { return nil }
 
-        // Check for primitive wrapper: {"primitive": {"wrapper": {"typeIdentifier": N}}}
-        if let primitive = dict["primitive"] as? [String: Any],
-           let wrapper = primitive["wrapper"] as? [String: Any],
-           let typeID = wrapper["typeIdentifier"] as? Int {
-            if let pt = PrimitiveType(rawValue: typeID) {
-                return .primitive(pt)
+        // Check for primitive-shaped wrappers: primitive, intents, searchCriteria.
+        // All three carry {"<kind>": {"wrapper": {"typeIdentifier": N}}}.
+        // - "intents": file/image/audio inputs (Notes, Mail, Shortcuts, Actions.app, etc.) — only typeIdentifier 12 observed
+        // - "searchCriteria": query strings on system Search intents (Notes, Mail, Books, Journal, App Store) — only typeIdentifier 0 observed
+        for kind in ["primitive", "intents", "searchCriteria"] {
+            if let outer = dict[kind] as? [String: Any],
+               let wrapper = outer["wrapper"] as? [String: Any],
+               let typeID = wrapper["typeIdentifier"] as? Int {
+                if let pt = PrimitiveType(rawValue: typeID) {
+                    return .primitive(pt)
+                }
+                if typeID == 12 {
+                    return .intentFile
+                }
+                return .unknown(typeIdentifier: typeID)
             }
-            if typeID == 12 {
-                return .intentFile
-            }
-            return .unknown(typeIdentifier: typeID)
         }
 
-        // Check for link enumeration: {"linkEnumeration": {"identifier": "..."}}
-        if let linkEnum = dict["linkEnumeration"] as? [String: Any],
-           let id = linkEnum["identifier"] as? String {
-            return .linkEnumeration(identifier: id)
+        // Check for link enumeration: {"linkEnumeration": {"wrapper": {"identifier": "..."}}}
+        // (Older metadata omits the wrapper layer — tolerate both.)
+        if let linkEnum = dict["linkEnumeration"] as? [String: Any] {
+            let inner = (linkEnum["wrapper"] as? [String: Any]) ?? linkEnum
+            if let id = inner["identifier"] as? String {
+                return .linkEnumeration(identifier: id)
+            }
         }
 
-        // Check for entity: {"entity": {"typeName": "..."}}
-        if let entity = dict["entity"] as? [String: Any],
-           let typeName = entity["typeName"] as? String {
-            return .entity(typeName: typeName)
+        // Check for entity: {"entity": {"wrapper": {"typeName": "..."}}}
+        if let entity = dict["entity"] as? [String: Any] {
+            let inner = (entity["wrapper"] as? [String: Any]) ?? entity
+            if let typeName = inner["typeName"] as? String {
+                return .entity(typeName: typeName)
+            }
         }
 
         // Check for array: {"array": {"memberValueType": {...}}}
@@ -301,38 +311,43 @@ enum Discovery {
         return nil
     }
 
-    /// Parse default value from typeSpecificMetadata array.
-    /// Format: ["LNValueTypeSpecificMetadataKeyDefaultValue", {"int": {"wrapper": N}}]
+    /// Parse default value from typeSpecificMetadata.
+    /// The metadata is an alternating [key, value, key, value, ...] array of independent
+    /// per-type entries. The default-value key may appear at any even index, NOT just 0.
+    /// Format of one entry: ["LNValueTypeSpecificMetadataKeyDefaultValue", {"<typeKey>": {"wrapper": <value>}}]
     private static func parseDefaultFromTypeSpecificMetadata(_ value: Any?, valueType: ValueType) -> DefaultValue? {
-        guard let arr = value as? [Any], arr.count >= 2,
-              let key = arr[0] as? String,
-              key == "LNValueTypeSpecificMetadataKeyDefaultValue",
-              let valDict = arr[1] as? [String: Any] else {
-            return nil
-        }
+        guard let arr = value as? [Any] else { return nil }
+        var i = 0
+        while i + 1 < arr.count {
+            defer { i += 2 }
+            guard let key = arr[i] as? String,
+                  key == "LNValueTypeSpecificMetadataKeyDefaultValue",
+                  let valDict = arr[i + 1] as? [String: Any] else {
+                continue
+            }
 
-        // Bool encoded as {"int": {"wrapper": 0}} or {"int": {"wrapper": 1}}
-        if case .primitive(.bool) = valueType,
-           let intDict = valDict["int"] as? [String: Any],
-           let wrapper = intDict["wrapper"] as? Int {
-            return .bool(wrapper != 0)
-        }
+            // Bool encoded as {"int": {"wrapper": 0}} or {"int": {"wrapper": 1}}
+            if case .primitive(.bool) = valueType,
+               let intDict = valDict["int"] as? [String: Any],
+               let wrapper = intDict["wrapper"] as? Int {
+                return .bool(wrapper != 0)
+            }
 
-        if let intDict = valDict["int"] as? [String: Any],
-           let wrapper = intDict["wrapper"] as? Int {
-            return .integer(wrapper)
-        }
+            if let intDict = valDict["int"] as? [String: Any],
+               let wrapper = intDict["wrapper"] as? Int {
+                return .integer(wrapper)
+            }
 
-        if let doubleDict = valDict["double"] as? [String: Any],
-           let wrapper = doubleDict["wrapper"] as? Double {
-            return .double(wrapper)
-        }
+            if let doubleDict = valDict["double"] as? [String: Any],
+               let wrapper = doubleDict["wrapper"] as? Double {
+                return .double(wrapper)
+            }
 
-        if let strDict = valDict["string"] as? [String: Any],
-           let wrapper = strDict["wrapper"] as? String {
-            return .string(wrapper)
+            if let strDict = valDict["string"] as? [String: Any],
+               let wrapper = strDict["wrapper"] as? String {
+                return .string(wrapper)
+            }
         }
-
         return nil
     }
 
