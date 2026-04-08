@@ -1,0 +1,8 @@
+{
+  "name": "action-relay",
+  "version": "0.1.0",
+  "description": "Skills for action-relay: write/debug/execute Cherri scripts that drive Apple Shortcuts workflows, and parse App Intent metadata directly from .app bundles to investigate or extend the discovery layer.",
+  "author": {
+    "name": "tarq"
+  }
+}

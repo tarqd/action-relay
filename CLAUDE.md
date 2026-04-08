@@ -288,27 +288,47 @@ createNote("Meeting Notes", "Discussed project timeline", "Work")
 
 ### Cherri Language Quick Reference
 
-```
-# Variables
+Cherri uses C-style syntax. Comments are `//` and `/* */` — **never `#`** (which is reserved for `#include` / `#define`). Actions are called like functions. Variable references in expressions and conditions must be prefixed with `@` (the compiler warns otherwise).
+
+```cherri
+// Variables and constants
 @name = "World"
+const greeting = "Hello, {name}!"   // string interpolation uses {var}
 
-# Text
-text "Hello, {name}!"
+// Pulling stdlib actions in
+#include 'actions/scripting'
+#include 'actions/device'
 
-# Show result
-showResult(input: text)
+// Calling actions (function-call syntax)
+alert("{greeting}", "Title")
+show("{greeting}")
+const battery = getBatteryLevel()
 
-# Control flow
-if name == "World" {
-    showAlert(title: "Default", message: "Using default name")
+// Control flow — first operand of an `if` must be a variable reference
+if @name == "World" {
+    alert("Default", "Using default name")
 }
 
-# Functions
-function greet(text who) {
-    text "Hello, {who}!"
-    showResult(input: text)
+// Loops
+@items: array
+repeat n for 3 {
+    @items += "Item {n}"
 }
-greet("Claude")
+
+@list = list("a", "b", "c")
+for item in @list {
+    show("got {item}")
+}
+
+// Functions — typed params, output(...) returns a value
+function greet(text who): text {
+    output("Hello, {who}!")
+}
+const msg = greet("Claude")
+
+// Globals — case-sensitive, supplied by the runtime
+@input = ShortcutInput   // value of --input / --input-file, or nil
+@now   = CurrentDate
 ```
 
 Full docs: https://cherrilang.org/language/
