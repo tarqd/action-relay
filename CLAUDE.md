@@ -172,6 +172,147 @@ frida-trace -m "*[*INIntentDeliverer* *]" -n siriactionsd
 
 Reference: https://tonygo.tech/blog/2025/how-to-attack-macos-application-xpc-helpers
 
+## Cherri Script Execution ("Code Mode Shortcuts")
+
+### What is Cherri?
+
+Cherri is a programming language that compiles to Apple Shortcuts (`.shortcut` binary plist files). It supports 300+ shortcut actions, variables, control flow, functions, menus, and more. See https://cherrilang.org/
+
+**Install**: `brew tap electrikmilk/cherri && brew install electrikmilk/cherri/cherri`
+
+### How It Integrates
+
+Cherri's compiled output is the same binary plist format that `WFWorkflowDataRunDescriptor.initWithWorkflowData:` accepts — the exact same pipeline as our App Intent execution. This means:
+
+```
+Cherri source (.cherri) → cherri compiler → .shortcut binary plist → IntentExecutor XPC → output
+```
+
+### CLI Usage
+
+```bash
+# Write a Cherri script and execute it
+action-relay run /path/to/script.cherri
+
+# Compile only (no execution)
+action-relay run /path/to/script.cherri --compile-only
+
+# Write output to file
+action-relay run /path/to/script.cherri --output /tmp/result.txt
+```
+
+### Passing Input to Workflows
+
+Scripts can be made reusable by accepting input via the CLI. Inside the Cherri
+script, the input is accessible via the `ShortcutInput` global:
+
+```cherri
+# transform.cherri
+@input = ShortcutInput
+text "Got: {input}"
+```
+
+```bash
+# Pass text input
+action-relay run transform.cherri --input "hello world"
+
+# Pass a file
+action-relay run process-image.cherri --input-file ~/photo.jpg
+
+# Pass multiple files
+action-relay run merge-pdfs.cherri --input-file a.pdf --input-file b.pdf
+
+# Pipe stdin
+echo "text from stdin" | action-relay run transform.cherri --input-stdin
+```
+
+Input mapping:
+- `--input <text>` → `NSString` (single text item)
+- `--input-file <path>` → `NSURL` (single file)
+- Multiple `--input-file` → `NSArray` of `NSURL`
+- Mixed (text + files) → `NSArray`
+
+### MCP Usage
+
+The `run_cherri_script` MCP tool accepts Cherri source as a string parameter:
+
+```bash
+# Cherri-only MCP server (no app discovery)
+action-relay serve
+
+# Combined: App Intent tools + Cherri tool
+action-relay serve Notes
+```
+
+### Auto-Generated Action Definitions
+
+For App Intents that Cherri doesn't have built-in actions for, we auto-generate Cherri action definitions from discovered metadata:
+
+```bash
+# Generate definitions for an app (prints to stdout)
+action-relay generate Notes
+
+# Write to file
+action-relay generate Notes -o notes-actions.cherri
+```
+
+This produces `.cherri` files like:
+```cherri
+# Auto-generated Cherri action definitions for Notes
+# Bundle: com.apple.notes
+
+# Create a new note
+action 'com.apple.notes.CreateNoteIntent' createNote(
+    text title: 'title',
+    text ?body: 'body',
+    text ?folder: 'folder'
+)
+```
+
+In MCP mode (`action-relay serve Notes`), these definitions are **auto-included** — the `run_cherri_script` tool automatically prepends them to every script, so Claude can reference app actions directly without `#include` or redefinition.
+
+For CLI mode, generate once and `#include`:
+```cherri
+#include "notes-actions.cherri"
+createNote("Meeting Notes", "Discussed project timeline", "Work")
+```
+
+### Key Source Files
+
+- `CherriCompiler.swift` — Locates cherri binary, compiles source to .shortcut Data
+- `CherriTool.swift` — MCP tool definition and handler for `run_cherri_script`
+- `CherriDefinitionGenerator.swift` — Generates Cherri action definitions from App Intent metadata
+- `RunCommand.swift` — CLI subcommand for direct script execution
+- `GenerateCommand.swift` — CLI subcommand to emit .cherri action definition files
+- `ServeCommand.swift` — MCP server mode (replaces old root command)
+
+### Cherri Language Quick Reference
+
+```
+# Variables
+@name = "World"
+
+# Text
+text "Hello, {name}!"
+
+# Show result
+showResult(input: text)
+
+# Control flow
+if name == "World" {
+    showAlert(title: "Default", message: "Using default name")
+}
+
+# Functions
+function greet(text who) {
+    text "Hello, {who}!"
+    showResult(input: text)
+}
+greet("Claude")
+```
+
+Full docs: https://cherrilang.org/language/
+
 ## Key Unknowns to Resolve (Priority Order)
 
 1. **BackgroundShortcutRunner XPC authentication** — Does it check entitlements? Can arbitrary processes connect? (Class-dump + test connection)
@@ -192,20 +333,22 @@ Reference: https://tonygo.tech/blog/2025/how-to-attack-macos-application-xpc-hel
 ## File Organization
 
 ```
-workspace/
-├── CLAUDE.md                    # This file
-├── discovery/                   # Metadata parsing layer
-│   ├── scan_appintents.py       # Find and parse extract.actionsdata from all apps
-│   └── schema_generator.py      # Convert to MCP tool schemas
-├── analysis/                    # Reverse engineering output
-│   ├── symbols/                 # nm dumps, class-dumps
-│   ├── frida-scripts/           # Frida instrumentation scripts
-│   └── notes/                   # Findings, XPC protocol descriptions
-├── execution/                   # Intent execution prototypes
-│   ├── workflowkit-xpc/         # Approach 1: WorkflowKit XPC client
-│   ├── dylib-injection/         # Approach 2: In-process dylib
-│   └── cli-wrapper/             # Approach 3: shortcuts CLI fallback
-└── mcp-server/                  # Final MCP server integration
+action-relay/
+├── CLAUDE.md                              # This file
+├── Package.swift                          # Swift Package (swift-sdk, ArgumentParser)
+├── build.sh                               # Build + codesign script
+├── Sources/action-relay/
+│   ├── ActionRelay.swift                  # CLI entry point (command group)
+│   ├── ServeCommand.swift                 # MCP server mode (App Intents + Cherri)
+│   ├── RunCommand.swift                   # CLI: compile + execute Cherri scripts
+│   ├── CherriCompiler.swift               # Cherri source → .shortcut binary plist
+│   ├── CherriTool.swift                   # MCP tool wrapper for run_cherri_script
+│   ├── Discovery.swift                    # App bundle scanning & metadata parsing
+│   ├── SchemaGenerator.swift              # Intent → MCP tool schema conversion
+│   ├── WorkflowBuilder.swift              # Binary plist workflow construction
+│   ├── IntentExecutor.swift               # XPC client for BackgroundShortcutRunner
+│   └── OutputExtractor.swift              # NSKeyedArchiver result parsing
+└── example-app/                           # Test app with AppIntents
 ```
 
 ## Immediate Next Steps

@@ -49,7 +49,7 @@ actor IntentExecutor {
         frameworksLoaded = true
     }
 
-    func execute(workflowData: Data) async throws -> ExecutionResult {
+    func execute(workflowData: Data, input: AnyObject? = nil) async throws -> ExecutionResult {
         loadFrameworks()
 
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ExecutionResult, Error>) in
@@ -77,7 +77,7 @@ actor IntentExecutor {
 
             // Create descriptor from workflow data
             let descriptor = self.createDataDescriptor(workflowData: workflowData)
-            let request = self.createRequest()
+            let request = self.createRequest(input: input)
             let context = self.createContext()
 
             // Get remote proxy
@@ -159,12 +159,12 @@ actor IntentExecutor {
         return alloc.perform(NSSelectorFromString("initWithWorkflowData:"), with: workflowData as NSData)!.takeUnretainedValue()
     }
 
-    nonisolated private func createRequest() -> AnyObject {
+    nonisolated private func createRequest(input: AnyObject? = nil) -> AnyObject {
         guard let cls = NSClassFromString("WFWorkflowRunRequest") else {
             fatalError("WFWorkflowRunRequest not found")
         }
         let alloc = (cls as AnyObject).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue()
-        let obj = msgSend_ObjUInt64(alloc, NSSelectorFromString("initWithInput:presentationMode:"), nil, 0)
+        let obj = msgSend_ObjUInt64(alloc, NSSelectorFromString("initWithInput:presentationMode:"), input, 0)
         let nsobj = obj as! NSObject
         nsobj.setValue(2 as NSNumber, forKey: "outputBehavior")
         return obj
